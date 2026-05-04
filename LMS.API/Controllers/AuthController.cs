@@ -1,8 +1,9 @@
 ﻿using LMS.Application.DTOs.Auth;
-using LMS.Application.Services.Interfaces;
 using LMS.Application.Interfaces;
+using LMS.Application.Services.Interfaces;
 using LMS.Domain.Entities;
 using LMS.Infrastructure.Data;
+using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 
@@ -44,6 +45,46 @@ public class AuthController : ControllerBase
         return Ok(result);
     }
 
+    [HttpPost("register/admin")]
+    public async Task<IActionResult> RegisterAdmin([FromBody] RegisterDto dto)
+    {
+        var existing = await _context.Admins
+            .FirstOrDefaultAsync(a => a.Email == dto.Email);
+
+        if (existing is not null)
+            return BadRequest(new { message = "Email already registered" });
+
+        var admin = new Admin
+        {
+            FirstName = dto.FirstName,
+            LastName = dto.LastName,
+            Email = dto.Email,
+        };
+
+        var hasher = new PasswordHasher<Admin>();
+        admin.PasswordHash = hasher.HashPassword(admin, dto.Password);
+
+        await _context.Admins.AddAsync(admin);
+        await _context.SaveChangesAsync();
+
+        var token = _tokenService.GenerateToken(
+            admin.Id, admin.Email,
+            $"{admin.FirstName} {admin.LastName}", "Admin");
+        var refreshToken = _tokenService.GenerateRefreshToken();
+
+        await SaveRefreshToken(refreshToken, admin.Id, "Admin");
+
+        return Ok(new AuthResponseDto
+        {
+            Token = token,
+            RefreshToken = refreshToken,
+            Email = admin.Email,
+            FullName = $"{admin.FirstName} {admin.LastName}",
+            Role = "Admin",
+            Expiry = DateTime.UtcNow.AddMinutes(15)
+        });
+    }
+
     [HttpPost("login/student")]
     public async Task<IActionResult> LoginStudent([FromBody] LoginDto dto)
     {
@@ -60,6 +101,39 @@ public class AuthController : ControllerBase
         await SaveRefreshToken(result.RefreshToken,
             await GetInstructorId(dto.Email), "Instructor");
         return Ok(result);
+    }
+
+    [HttpPost("login/admin")]
+    public async Task<IActionResult> LoginAdmin([FromBody] LoginDto dto)
+    {
+        var admin = await _context.Admins
+            .FirstOrDefaultAsync(a => a.Email == dto.Email);
+
+        if (admin is null)
+            return Unauthorized(new { message = "Invalid email or password" });
+
+        var hasher = new PasswordHasher<Admin>();
+        var result = hasher.VerifyHashedPassword(admin, admin.PasswordHash, dto.Password);
+
+        if (result == PasswordVerificationResult.Failed)
+            return Unauthorized(new { message = "Invalid email or password" });
+
+        var token = _tokenService.GenerateToken(
+            admin.Id, admin.Email,
+            $"{admin.FirstName} {admin.LastName}", "Admin");
+        var refreshToken = _tokenService.GenerateRefreshToken();
+
+        await SaveRefreshToken(refreshToken, admin.Id, "Admin");
+
+        return Ok(new AuthResponseDto
+        {
+            Token = token,
+            RefreshToken = refreshToken,
+            Email = admin.Email,
+            FullName = $"{admin.FirstName} {admin.LastName}",
+            Role = "Admin",
+            Expiry = DateTime.UtcNow.AddMinutes(15)
+        });
     }
 
     [HttpPost("refresh")]
@@ -90,8 +164,8 @@ public class AuthController : ControllerBase
                 $"{student.FirstName} {student.LastName}", "Student");
 
             await SaveRefreshToken(newRefreshToken, student.Id, "Student");
-
             await _context.SaveChangesAsync();
+
             return Ok(new AuthResponseDto
             {
                 Token = token,
@@ -99,6 +173,28 @@ public class AuthController : ControllerBase
                 Email = student.Email,
                 FullName = $"{student.FirstName} {student.LastName}",
                 Role = "Student",
+                Expiry = DateTime.UtcNow.AddMinutes(15)
+            });
+        }
+        else if (refreshToken.UserType == "Admin")
+        {
+            var admin = await _context.Admins.FindAsync(refreshToken.UserId)
+                ?? throw new KeyNotFoundException("User not found");
+
+            token = _tokenService.GenerateToken(
+                admin.Id, admin.Email,
+                $"{admin.FirstName} {admin.LastName}", "Admin");
+
+            await SaveRefreshToken(newRefreshToken, admin.Id, "Admin");
+            await _context.SaveChangesAsync();
+
+            return Ok(new AuthResponseDto
+            {
+                Token = token,
+                RefreshToken = newRefreshToken,
+                Email = admin.Email,
+                FullName = $"{admin.FirstName} {admin.LastName}",
+                Role = "Admin",
                 Expiry = DateTime.UtcNow.AddMinutes(15)
             });
         }
@@ -112,8 +208,8 @@ public class AuthController : ControllerBase
                 $"{instructor.FirstName} {instructor.LastName}", "Instructor");
 
             await SaveRefreshToken(newRefreshToken, instructor.Id, "Instructor");
-
             await _context.SaveChangesAsync();
+
             return Ok(new AuthResponseDto
             {
                 Token = token,

@@ -26,8 +26,7 @@ builder.Services.AddAuthentication(options =>
         ValidAudience = builder.Configuration["Jwt:Audience"],
         ValidateIssuerSigningKey = true,
         IssuerSigningKey = new SymmetricSecurityKey(
-            Encoding.UTF8.GetBytes(builder.Configuration["Jwt:Key"]!)),
-        RoleClaimType = "role"
+            Encoding.UTF8.GetBytes(builder.Configuration["Jwt:Key"]!))
     };
     options.Events = new JwtBearerEvents
     {

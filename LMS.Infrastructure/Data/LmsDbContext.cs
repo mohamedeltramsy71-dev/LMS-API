@@ -24,6 +24,7 @@ public class LmsDbContext : DbContext
     public DbSet<Wishlist> Wishlists { get; set; }
     public DbSet<LessonComment> LessonComments { get; set; }
     public DbSet<Certificate> Certificates { get; set; }
+    public DbSet<Admin> Admins { get; set; }
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         modelBuilder.ApplyConfigurationsFromAssembly(typeof(LmsDbContext).Assembly);
